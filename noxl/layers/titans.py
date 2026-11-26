@@ -67,7 +67,7 @@ class TitansLayer(nn.Module):
         theta = torch.sigmoid(self.theta_proj(x))
         mu = torch.sigmoid(self.mu_logit)
         u = torch.sigmoid(self.u_proj(x).view(B, H, D))
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.recurrent import titans_step
 
             state["mem"], state["mom"], y = titans_step(

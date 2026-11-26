@@ -74,7 +74,7 @@ class SSDLayer(nn.Module):
     def _scan(
         self, v: torch.Tensor, la: torch.Tensor, b: torch.Tensor, c: torch.Tensor
     ) -> torch.Tensor:
-        if use_triton(v):
+        if use_triton(v, self.head_dim, self.d_state, self.chunk_size):
             from noxl.kernels.ssd_chunked import ssd_chunked_fwd
 
             return ssd_chunked_fwd(v, la, b, c, self.chunk_size)
@@ -138,7 +138,7 @@ class SSDLayer(nn.Module):
         bh = b.repeat_interleave(H // G, dim=1)
         ch = c.repeat_interleave(H // G, dim=1)
         ssm = state["ssm"]
-        if use_triton(x):
+        if use_triton(x, self.d_state, self.head_dim):
             from noxl.kernels.recurrent import ssd_step
 
             ssm, y = ssd_step(v, bh, ch, a, ssm)

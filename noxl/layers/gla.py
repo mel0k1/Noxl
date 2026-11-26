@@ -79,7 +79,7 @@ class GatedLinearAttentionLayer(nn.Module):
         v = self.v_proj(x).view(B, H, D)
         g = torch.sigmoid(self.gate_proj(x)).view(B, H, D)
         lw = self._decay(x).view(B, H, D)
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.recurrent import gla_step
 
             y, state["mem"] = gla_step(q, k, v, lw.exp(), state["mem"])

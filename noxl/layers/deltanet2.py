@@ -40,7 +40,7 @@ class GatedDeltaNet2Layer(nn.Module):
         alpha = alpha.view(B, T, H, D)
         erase = erase.view(B, T, H, D)
         write = write.view(B, T, H, D)
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.delta_seq import gd2_seq_fwd
 
             y = gd2_seq_fwd(q, k, v, alpha, erase, write)
@@ -81,7 +81,7 @@ class GatedDeltaNet2Layer(nn.Module):
         alpha = alpha.view(B, H, D)
         erase = erase.view(B, H, D)
         write = write.view(B, H, D)
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.recurrent import gd2_step
 
             y, state["mem"] = gd2_step(q, k, v, alpha, erase, write, state["mem"])

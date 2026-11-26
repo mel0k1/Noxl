@@ -33,7 +33,7 @@ def generate(
 ):
     model.eval()
     device = next(model.parameters()).device
-    ids = torch.as_tensor(prompt, device=device)
+    ids = torch.as_tensor(prompt, device=device).long()
     if ids.dim() == 1:
         ids = ids.unsqueeze(0)
     states = [block.mixer.init_state(ids.shape[0], device) for block in model.blocks]

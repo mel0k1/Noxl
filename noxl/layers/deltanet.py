@@ -30,7 +30,7 @@ class GatedDeltaNetLayer(nn.Module):
         z = self.gate_proj(x).view(B, T, H, D)
         gamma = torch.exp(-F.softplus(self.gamma_proj(x)))
         beta = torch.sigmoid(self.beta_proj(x))
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.delta_seq import delta_seq_fwd
 
             y = delta_seq_fwd(q, k, v, gamma, beta)
@@ -65,7 +65,7 @@ class GatedDeltaNetLayer(nn.Module):
         z = self.gate_proj(x).view(B, H, D)
         gamma = torch.exp(-F.softplus(self.gamma_proj(x)))
         beta = torch.sigmoid(self.beta_proj(x))
-        if use_triton(x):
+        if use_triton(x, D):
             from noxl.kernels.recurrent import delta_step
 
             y, state["mem"] = delta_step(q, k, v, gamma.squeeze(1), beta.squeeze(1), state["mem"])

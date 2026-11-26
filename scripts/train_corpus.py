@@ -99,7 +99,7 @@ def main():
     import array
 
     eot = tokenizer.token_to_id("<|endoftext|>")
-    buf = array.array("H")
+    buf = array.array("I")
     with open(args.data, encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
