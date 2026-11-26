@@ -26,7 +26,7 @@ def build(layer_type):
     return build_mixer(cfg, layer_type)
 
 
-@pytest.mark.parametrize("layer_type", ["ssd", "deltanet", "gla", "titans"])
+@pytest.mark.parametrize("layer_type", ["ssd", "deltanet", "gd2", "gla", "titans"])
 def test_layer_causality(layer_type):
     torch.manual_seed(0)
     layer = build(layer_type)

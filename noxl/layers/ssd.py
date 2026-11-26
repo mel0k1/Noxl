@@ -148,5 +148,5 @@ class SSDLayer(nn.Module):
         y = y + self.d_param * v
         y = self.norm(y)
         state["ssm"] = ssm
-        out = y.reshape(B, self.d_inner) * F.silu(z)
+        out = y.reshape(B, 1, self.d_inner) * F.silu(z)
         return self.out_proj(out), state

@@ -1,7 +1,13 @@
 from torch import nn
 
 from noxl.config import NoxlConfig
-from noxl.layers import GatedDeltaNetLayer, GatedLinearAttentionLayer, SSDLayer, TitansLayer
+from noxl.layers import (
+    GatedDeltaNet2Layer,
+    GatedDeltaNetLayer,
+    GatedLinearAttentionLayer,
+    SSDLayer,
+    TitansLayer,
+)
 from noxl.layers.ff import SwiGLU
 from noxl.moe import MoEFeedForward
 from noxl.norm import RMSNorm
@@ -14,6 +20,8 @@ def build_mixer(cfg: NoxlConfig, layer_type: str) -> nn.Module:
         )
     if layer_type == "deltanet":
         return GatedDeltaNetLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
+    if layer_type == "gd2":
+        return GatedDeltaNet2Layer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "gla":
         return GatedLinearAttentionLayer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "titans":

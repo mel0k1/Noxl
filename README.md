@@ -4,7 +4,7 @@
 
 # Noxl
 
-A non-transformer hybrid language model. Noxl replaces softmax attention entirely with a mix of linear-time sequence mixers: selective state space layers (Mamba-2 SSD), gated delta rule fast weights (Gated DeltaNet), RWKV-7 style gated linear attention, and a Titans style neural long-term memory, sparsely interleaved with mixture-of-experts feed-forward blocks.
+A non-transformer hybrid language model. Noxl replaces softmax attention entirely with a mix of linear-time sequence mixers: selective state space layers (Mamba-2 SSD), gated delta rule fast weights (Gated DeltaNet), Gated DeltaNet-2 with decoupled erase and write gates, RWKV-7 style gated linear attention, and a Titans style neural long-term memory, sparsely interleaved with mixture-of-experts feed-forward blocks.
 
 [![ci](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml/badge.svg)](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -16,6 +16,7 @@ Every mixer in Noxl keeps a fixed-size recurrent state, so training runs in line
 
 - **SSD** (Mamba-2): chunkwise-parallel selective scan with a scalar per-head decay, depthwise causal conv and gated RMSNorm. Training uses the cumsum-based chunk algorithm; inference uses the exact single-step recurrence.
 - **DeltaNet** (gated delta rule): a matrix-valued fast weight memory updated by a surprise-driven delta rule with data-dependent decay and write strength. Exact recurrent reference implementation.
+- **Gated DeltaNet-2**: decouples erase and write into channel-wise gates, `S_t = (I − k_t (b_t ⊙ k_t)ᵀ) D_t S_{t−1} + k_t (w_t ⊙ v_t)ᵀ`, with KDA-style channel-wise decay. The erase gate decides which key-side coordinates of the decayed state are removed, the write gate decides which value-side coordinates of the new content are committed — one scalar no longer does two jobs.
 - **GLA** (RWKV-7 family): linear attention with per-channel data-dependent decay and a gated read, chunkwise-parallel with bounded exponentials.
 - **Titans** (neural long-term memory): a persistent memory matrix trained online inside the forward pass with momentum, data-dependent learning rate and weight decay, read through a query. It keeps memorizing at test time.
 - **MoE**: top-2 of 4 experts plus one always-on shared expert (DeepSeek style), with a switch-style load balancing loss.
@@ -28,10 +29,11 @@ There is no softmax attention anywhere in the stack.
 | --- | --- | --- |
 | `ssd` | selective SSM, structured state space duality | [Mamba-2, Dao and Gu 2024](https://arxiv.org/abs/2405.21060) |
 | `deltanet` | gated delta rule fast weights | [Gated DeltaNet, Yang et al. 2024](https://arxiv.org/abs/2412.06464) |
+| `gd2` | gated delta rule, decoupled channel-wise erase and write gates | [Gated DeltaNet-2, Hatamizadeh et al. 2026](https://arxiv.org/abs/2605.22791) |
 | `gla` | gated linear attention, vector-valued decay | [RWKV-7 Goose, Peng et al. 2025](https://arxiv.org/abs/2503.14456), [GLA, Yang et al. 2023](https://arxiv.org/abs/2312.06635) |
 | `titans` | neural long-term memory | [Titans, Behrouz et al. 2025](https://arxiv.org/abs/2501.00663) |
 
-The default schedule is `["ssd", "deltanet", "ssd", "gla", "ssd", "titans"]` with MoE on odd layers. Everything is plain PyTorch: reference implementations chosen for correctness and readability, not for kernel-level throughput.
+The default schedule is `["ssd", "deltanet", "ssd", "gd2", "ssd", "titans"]` with MoE on odd layers. Everything is plain PyTorch: reference implementations chosen for correctness and readability, not for kernel-level throughput.
 
 ## Kernels
 
@@ -45,7 +47,7 @@ The PyTorch path stays the default on CPU; on CUDA tensors every layer dispatche
 
 ## Proof of concept
 
-A 3.13M parameter model (vocab 65, d_model 128, the default schedule, MoE on layers 1/3/5) trained for 550 steps at batch 8, seq 128, lr 1e-3 cosine, in about 5 minutes on a 2-core CPU:
+A 3.13M parameter model (vocab 65, d_model 128, schedule `ssd/deltanet/ssd/gla/ssd/titans`, MoE on layers 1/3/5) trained for 550 steps at batch 8, seq 128, lr 1e-3 cosine, in about 5 minutes on a 2-core CPU:
 
 | metric | value |
 | --- | --- |
@@ -113,7 +115,7 @@ ids = generate(model, [0, 20, 5], n_new_tokens=100, temperature=0.8, top_k=40)
 `pytest -q` covers the properties that make this stack trustworthy:
 
 - **causality**: perturbing tokens after position t changes outputs at position t exactly zero times, for every mixer and for the full model;
-- **streaming equivalence**: the parallel (chunked or looped) forward pass and the single-token recurrent `step()` agree to float32 precision for all four mixers;
+- **streaming equivalence**: the parallel (chunked or looped) forward pass and the single-token recurrent `step()` agree to float32 precision for all five mixers, at batch 2 to catch broadcasting bugs;
 - **kernels**: every Triton kernel (chunked SSD, delta-rule sequence, fused single steps) matches its PyTorch reference to 1e-4 in interpreter mode;
 - **MoE**: routing is used by several experts, the load balancing loss is positive and finite, gradients reach the router and both expert groups, and outputs decompose exactly into routed plus shared contributions;
 - **convergence**: the smoke run drops from 3.60 to below 1.0 loss and every parameter receives a gradient.
@@ -124,7 +126,7 @@ Tracked as issues, contributions welcome:
 
 - xLSTM (mLSTM matrix memory with scalar gates) and RetNet (multi-scale retention)
 - Hyena implicit long convolutions as an additional mixer
-- Kimi Delta Attention (KDA) and Gated DeltaNet-2 with decoupled erase and write gates
+- Kimi Delta Attention (KDA), full erase/write decoupling ablations, and Gated DeltaNet-2 Triton chunked kernels (WY representation)
 - Mamba-3 upgrade: exponential-trapezoidal discretization, complex-valued state, MIMO
 - Full RWKV-7 recurrence with in-context learning rates
 - TTT layers (test-time training with `torch.func`)

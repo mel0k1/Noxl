@@ -10,7 +10,7 @@ HEAD_DIM = 16
 SEQ = 40
 CHUNK = 16
 
-MIXER_TYPES = ["ssd", "deltanet", "gla", "titans"]
+MIXER_TYPES = ["ssd", "deltanet", "gd2", "gla", "titans"]
 
 
 def build(layer_type):
@@ -32,10 +32,10 @@ def test_streaming_matches_parallel(layer_type):
     torch.manual_seed(0)
     layer = build(layer_type)
     layer.eval()
-    x = torch.randn(1, SEQ, D_MODEL)
+    x = torch.randn(2, SEQ, D_MODEL)
     with torch.no_grad():
         parallel = layer(x)
-        state = layer.init_state(1, x.device)
+        state = layer.init_state(2, x.device)
         streamed = []
         for t in range(SEQ):
             out, state = layer.step(x[:, t : t + 1], state)
@@ -49,10 +49,10 @@ def test_chunked_resume_matches_full(layer_type):
     torch.manual_seed(2)
     layer = build(layer_type)
     layer.eval()
-    x = torch.randn(1, SEQ, D_MODEL)
+    x = torch.randn(2, SEQ, D_MODEL)
     with torch.no_grad():
         full = layer(x)
-        state = layer.init_state(1, x.device)
+        state = layer.init_state(2, x.device)
         segments = []
         for t in range(SEQ):
             out, state = layer.step(x[:, t : t + 1], state)
