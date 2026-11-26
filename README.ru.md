@@ -1,0 +1,141 @@
+<p align="center">
+  <img src="assets/logo.jpg" width="200" alt="Noxl logo">
+</p>
+
+# Noxl
+
+Гибридная языковая модель без трансформеров. Noxl полностью отказывается от softmax-внимания в пользу набора линейных по длине последовательности микшеров: селективные state space слои (Mamba-2 SSD), fast weights с дельта-правилом (Gated DeltaNet), gated linear attention в стиле RWKV-7 и нейронная долговременная память в духе Titans, редко перемежаемые блоками mixture-of-experts.
+
+[![ci](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml/badge.svg)](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20models-mel0k1%2FNoxl-yellow)](https://huggingface.co/mel0k1/Noxl)
+
+[English version](README.md)
+
+## Зачем
+
+Каждый микшер в Noxl держит рекуррентное состояние фиксированного размера: обучение линейно по длине, генерация стоит O(1) на токен и не требует KV-кэша. Вместо ставки на одну архитектуру Noxl чередует взаимодополняющие механизмы памяти по слоям, как это делают гибриды Jamba, Zamba, Kimi Linear и Gated DeltaNet-2:
+
+- **SSD** (Mamba-2): чанковый параллельный селективный скан со скалярным затуханием на голову, каузальная depthwise-свёртка и gated RMSNorm. Обучение идёт через cumsum-алгоритм по чанкам, инференс через точную одношаговую рекуррентность.
+- **DeltaNet** (gated delta rule): матричная fast-weight память, обновляемая surprise-дельта-правилом с data-dependent затуханием и силой записи. Точная рекуррентная эталонная реализация.
+- **GLA** (семейство RWKV-7): линейное внимание с per-channel data-dependent затуханием и гейтом на выходе, чанковый параллельный проход с ограниченными экспонентами.
+- **Titans** (нейронная долговременная память): постоянная матрица памяти, которая обучается прямо внутри forward-прохода с моментумом, data-dependent learning rate и weight decay, и читается запросом. Память продолжает учиться на инференсе.
+- **MoE**: top-2 из 4 экспертов плюс один всегда включённый общий эксперт (в стиле DeepSeek) с load balancing лоссом в духе Switch Transformer.
+
+Softmax-внимания в стеке нет нигде.
+
+## Архитектура
+
+| Ключ в `layer_types` | Семейство микшера | Статья |
+| --- | --- | --- |
+| `ssd` | селективный SSM, structured state space duality | [Mamba-2, Dao и Gu, 2024](https://arxiv.org/abs/2405.21060) |
+| `deltanet` | fast weights с gated delta rule | [Gated DeltaNet, Yang et al., 2024](https://arxiv.org/abs/2412.06464) |
+| `gla` | gated linear attention, векторное затухание | [RWKV-7 Goose, Peng et al., 2025](https://arxiv.org/abs/2503.14456), [GLA, Yang et al., 2023](https://arxiv.org/abs/2312.06635) |
+| `titans` | нейронная долговременная память | [Titans, Behrouz et al., 2025](https://arxiv.org/abs/2501.00663) |
+
+Расписание по умолчанию: `["ssd", "deltanet", "ssd", "gla", "ssd", "titans"]`, MoE на нечётных слоях. Всё написано на чистом PyTorch: это эталонные реализации, где приоритет отдан корректности и читаемости, а не пропускной способности ядер.
+
+## Proof of concept
+
+Модель на 3.13M параметров (словарь 65, d_model 128, расписание по умолчанию, MoE на слоях 1/3/5), 550 шагов, batch 8, seq 128, lr 1e-3 с cosine, около 5 минут на двухъядерном CPU:
+
+| метрика | значение |
+| --- | --- |
+| начальный loss | 4.27 |
+| финальный loss | 1.55 |
+| время | ~5.5 мин, только CPU |
+
+![кривая обучения](assets/loss_curve.png)
+
+Сэмпл из обученного чекпойнта, промпт `JULIET:` (temperature 0.8, top-k 40):
+
+```
+JULIET:
+Be thou rot be goes died
+Cussing send and but my vinders and them
+the nears I'll begues have you not dadst am bhe,
+I her sun of profit word, my grace thee. Heavens,
+That the maw at thy pent thou recome the subject,
+I st
+```
+
+Чекпойнт лежит на [Hugging Face](https://huggingface.co/mel0k1/Noxl).
+
+## Установка
+
+```bash
+git clone https://github.com/mel0k1/Noxl.git
+cd Noxl
+pip install -e ".[dev]"
+```
+
+## Быстрый старт
+
+Smoke-трейн (доказывает, что весь стек обучается, занимает секунды):
+
+```bash
+python -m noxl.smoke
+```
+
+Обучение shakespeare-POC:
+
+```bash
+python scripts/train_demo.py --steps 550
+```
+
+Генерация с обученным чекпойнтом:
+
+```python
+import torch
+from noxl import NoxlConfig, NoxlModel, generate
+
+config = NoxlConfig(
+    vocab_size=65, d_model=128, n_layers=6,
+    layer_types=["ssd", "deltanet", "ssd", "gla", "ssd", "titans"],
+    n_heads=4, head_dim=32, d_state=32, n_groups=2,
+    moe_layers=[1, 3, 5], n_experts=4, top_k=2,
+)
+model = NoxlModel(config)
+model.load_state_dict(torch.load(".checkpoints/noxl_poc.pt")["model"])
+ids = generate(model, [0, 20, 5], n_new_tokens=100, temperature=0.8, top_k=40)
+```
+
+## Тесты
+
+`pytest -q` проверяет свойства, на которых держится стек:
+
+- **каузальность**: изменение токенов после позиции t меняет выходы на позициях до t ровно на ноль, для каждого микшера и для всей модели;
+- **эквивалентность стриминга**: параллельный (чанковый или циклический) forward и пошаговый рекуррентный `step()` совпадают с точностью float32 для всех четырёх микшеров;
+- **MoE**: роутер задействует несколько экспертов, load balancing лосс положителен и конечен, градиенты доходят до роутера и обеих групп экспертов, выход точно раскладывается на routed и shared части;
+- **сходимость**: smoke-прогон падает с 3.60 до ниже 1.0, градиенты получает каждый параметр.
+
+## Roadmap
+
+Оформлено в issues, добро пожаловать:
+
+- xLSTM (матричная память mLSTM со скалярными гейтами) и RetNet (multi-scale retention)
+- неявные длинные свёртки Hyena как ещё один микшер
+- Kimi Delta Attention (KDA) и Gated DeltaNet-2 с раздельными гейтами стирания и записи
+- апгрейд до Mamba-3: exponential-trapezoidal дискретизация, комплексное состояние, MIMO
+- полная рекуррентность RWKV-7 с in-context learning rates
+- TTT-слои (test-time training через `torch.func`)
+- Triton-ядра для чанковых путей
+
+## Ссылки
+
+- [Mamba-2: Transformers are SSMs](https://arxiv.org/abs/2405.21060)
+- [Gated Delta Networks](https://arxiv.org/abs/2412.06464)
+- [Gated DeltaNet-2](https://arxiv.org/abs/2605.22791)
+- [Gated Linear Attention Transformers](https://arxiv.org/abs/2312.06635)
+- [RWKV-7 "Goose"](https://arxiv.org/abs/2503.14456)
+- [Titans: Learning to Memorize at Test Time](https://arxiv.org/abs/2501.00663)
+- [Mamba-3](https://www.together.ai/blog/mamba-3)
+- [Kimi Linear (KDA)](https://github.com/MoonshotAI/Kimi-Linear)
+- [xLSTM](https://arxiv.org/abs/2405.04517)
+- [RetNet](https://arxiv.org/abs/2307.08621)
+- [Hyena Hierarchy](https://arxiv.org/abs/2302.10866)
+- [TTT: Learning to Learn at Test Time](https://arxiv.org/abs/2407.04620)
+
+## Лицензия
+
+Apache-2.0, подробности в [LICENSE](LICENSE).
