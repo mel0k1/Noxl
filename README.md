@@ -71,6 +71,39 @@ I st
 
 The checkpoint lives on [Hugging Face](https://huggingface.co/mel0k1/Noxl).
 
+## TinyStories run
+
+The same stack trained longer on a distilled corpus: a 20 MB subset of [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories), byte-level BPE with a 4k vocabulary trained on the corpus itself. The model scales up to 10.01M parameters (d_model 256, 6 layers, schedule `ssd/deltanet/ssd/gd2/ssd/titans`, MoE on layers 1/3/5, tied embeddings) and trains at ~0.87 steps/s on a 2-core CPU:
+
+| metric | value |
+| --- | --- |
+| tokens seen | 3.28M (0.66 epochs), batch 8 x seq 128 |
+| initial loss | 8.42 |
+| final train loss | 2.85 |
+| final validation loss | 3.10 |
+| wall time | 61.5 min, CPU only |
+
+![TinyStories loss curve](assets/loss_curve_tinystories.png)
+
+Sample from the final checkpoint, prompt `Once upon a time` (temperature 0.8, top-k 40):
+
+```
+Once upon a time, there was a little girl named Lily. She loved to play
+outside in the sand. One day, she saw a big tree and wanted to be the best
+ball in the world.Lily asked her mom, "Why can we go to the park?" Her mom
+said, "I am too far for you!"Her mom said, "No, Lily, we can't go outside
+and play. We can help you find something new and fun."Lily and her mom went
+to the park. They saw a big slide. Lily wanted to go on the slide, but she
+got scared.Her friends came over to help her.
+```
+
+Reproduce it:
+
+```bash
+python scripts/prepare_tokenizer.py --data tinystories.txt
+python scripts/train_corpus.py --data tinystories.txt --steps 3200
+```
+
 ## Install
 
 ```bash

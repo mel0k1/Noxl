@@ -73,6 +73,39 @@ I st
 
 Чекпойнт лежит на [Hugging Face](https://huggingface.co/mel0k1/Noxl).
 
+## TinyStories
+
+Тот же стек, обученный дольше на дистиллированном корпусе: сабсет 20 МБ из [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories), byte-level BPE со словарём на 4k токенов, обученным на самом корпусе. Модель вырастает до 10.01M параметров (d_model 256, 6 слоёв, расписание `ssd/deltanet/ssd/gd2/ssd/titans`, MoE на слоях 1/3/5, tied embeddings) и учится со скоростью ~0.87 шаг/с на двухъядерном CPU:
+
+| метрика | значение |
+| --- | --- |
+| увидено токенов | 3.28M (0.66 эпохи), batch 8 x seq 128 |
+| начальный лосс | 8.42 |
+| финальный train лосс | 2.85 |
+| финальный validation лосс | 3.10 |
+| время | 61.5 мин, только CPU |
+
+![TinyStories loss curve](assets/loss_curve_tinystories.png)
+
+Сэмпл из финального чекпойнта, промпт `Once upon a time` (temperature 0.8, top-k 40):
+
+```
+Once upon a time, there was a little girl named Lily. She loved to play
+outside in the sand. One day, she saw a big tree and wanted to be the best
+ball in the world.Lily asked her mom, "Why can we go to the park?" Her mom
+said, "I am too far for you!"Her mom said, "No, Lily, we can't go outside
+and play. We can help you find something new and fun."Lily and her mom went
+to the park. They saw a big slide. Lily wanted to go on the slide, but she
+got scared.Her friends came over to help her.
+```
+
+Воспроизведение:
+
+```bash
+python scripts/prepare_tokenizer.py --data tinystories.txt
+python scripts/train_corpus.py --data tinystories.txt --steps 3200
+```
+
 ## Установка
 
 ```bash
