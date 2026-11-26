@@ -27,7 +27,7 @@ def build(layer_type):
 
 
 @pytest.mark.parametrize(
-    "layer_type", ["ssd", "deltanet", "gd2", "gla", "mlstm", "retnet", "titans"]
+    "layer_type", ["ssd", "deltanet", "gd2", "gla", "mlstm", "retnet", "hyena", "titans"]
 )
 def test_layer_causality(layer_type):
     torch.manual_seed(0)

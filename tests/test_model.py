@@ -60,7 +60,7 @@ def test_new_mixers_forward_backward():
         vocab_size=64,
         d_model=32,
         n_layers=4,
-        layer_types=["mlstm", "retnet", "mlstm", "retnet"],
+        layer_types=["mlstm", "retnet", "hyena", "mlstm"],
         n_heads=2,
         head_dim=16,
         d_state=16,

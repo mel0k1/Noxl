@@ -5,6 +5,7 @@ from noxl.layers import (
     GatedDeltaNet2Layer,
     GatedDeltaNetLayer,
     GatedLinearAttentionLayer,
+    HyenaLayer,
     MLSTMLayer,
     RetNetLayer,
     SSDLayer,
@@ -30,6 +31,8 @@ def build_mixer(cfg: NoxlConfig, layer_type: str) -> nn.Module:
         return MLSTMLayer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "retnet":
         return RetNetLayer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
+    if layer_type == "hyena":
+        return HyenaLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "titans":
         return TitansLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     raise ValueError(f"unknown mixer type: {layer_type}")
