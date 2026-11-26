@@ -33,6 +33,16 @@ There is no softmax attention anywhere in the stack.
 
 The default schedule is `["ssd", "deltanet", "ssd", "gla", "ssd", "titans"]` with MoE on odd layers. Everything is plain PyTorch: reference implementations chosen for correctness and readability, not for kernel-level throughput.
 
+## Kernels
+
+`noxl/kernels` ships Triton kernels for the hot paths, validated against the PyTorch references in interpreter mode:
+
+- `ssd_chunked`: chunkwise SSD forward as two kernels — intra-chunk masked-decay attention with in-kernel cumsum, and the sequential inter-chunk state pass;
+- `delta_seq`: fused sequential delta-rule forward (one program per batch-head, the whole sequence in registers), replacing the Python time loop for training;
+- `recurrent`: fused single-step updates for all four mixers, used by `generate()` for O(1) per-token inference.
+
+The PyTorch path stays the default on CPU; on CUDA tensors every layer dispatches to the Triton path automatically. `pytest -q` compares both paths to 1e-4.
+
 ## Proof of concept
 
 A 3.13M parameter model (vocab 65, d_model 128, the default schedule, MoE on layers 1/3/5) trained for 550 steps at batch 8, seq 128, lr 1e-3 cosine, in about 5 minutes on a 2-core CPU:
@@ -104,6 +114,7 @@ ids = generate(model, [0, 20, 5], n_new_tokens=100, temperature=0.8, top_k=40)
 
 - **causality**: perturbing tokens after position t changes outputs at position t exactly zero times, for every mixer and for the full model;
 - **streaming equivalence**: the parallel (chunked or looped) forward pass and the single-token recurrent `step()` agree to float32 precision for all four mixers;
+- **kernels**: every Triton kernel (chunked SSD, delta-rule sequence, fused single steps) matches its PyTorch reference to 1e-4 in interpreter mode;
 - **MoE**: routing is used by several experts, the load balancing loss is positive and finite, gradients reach the router and both expert groups, and outputs decompose exactly into routed plus shared contributions;
 - **convergence**: the smoke run drops from 3.60 to below 1.0 loss and every parameter receives a gradient.
 
@@ -117,7 +128,6 @@ Tracked as issues, contributions welcome:
 - Mamba-3 upgrade: exponential-trapezoidal discretization, complex-valued state, MIMO
 - Full RWKV-7 recurrence with in-context learning rates
 - TTT layers (test-time training with `torch.func`)
-- Triton kernels for the chunked paths
 
 ## References
 

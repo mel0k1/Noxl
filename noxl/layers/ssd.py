@@ -4,6 +4,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from noxl.kernels import use_triton
+
 
 class HeadNorm(nn.Module):
     def __init__(self, head_dim: int, eps: float = 1e-6):
@@ -72,6 +74,10 @@ class SSDLayer(nn.Module):
     def _scan(
         self, v: torch.Tensor, la: torch.Tensor, b: torch.Tensor, c: torch.Tensor
     ) -> torch.Tensor:
+        if use_triton(v):
+            from noxl.kernels.ssd_chunked import ssd_chunked_fwd
+
+            return ssd_chunked_fwd(v, la, b, c, self.chunk_size)
         B, T, H, P = v.shape
         N, G = self.d_state, self.n_groups
         L = self.chunk_size
@@ -128,12 +134,17 @@ class SSDLayer(nn.Module):
         xc = (window * weights.transpose(0, 1).unsqueeze(0)).sum(dim=1)
         state["conv"] = window[:, 1:]
         v = F.silu(xc).view(B, H, P)
-        a = (dt * -torch.exp(self.a_log)).exp()
+        a = (dt * -torch.exp(self.a_log)).exp().reshape(B, H)
         bh = b.repeat_interleave(H // G, dim=1)
         ch = c.repeat_interleave(H // G, dim=1)
         ssm = state["ssm"]
-        ssm = a.unsqueeze(-1).unsqueeze(-1) * ssm + bh.unsqueeze(-1) * v.unsqueeze(-2)
-        y = (ch.unsqueeze(-1) * ssm).sum(dim=-2)
+        if use_triton(x):
+            from noxl.kernels.recurrent import ssd_step
+
+            ssm, y = ssd_step(v, bh, ch, a, ssm)
+        else:
+            ssm = a.unsqueeze(-1).unsqueeze(-1) * ssm + bh.unsqueeze(-1) * v.unsqueeze(-2)
+            y = (ch.unsqueeze(-1) * ssm).sum(dim=-2)
         y = y + self.d_param * v
         y = self.norm(y)
         state["ssm"] = ssm

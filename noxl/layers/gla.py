@@ -2,6 +2,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from noxl.kernels import use_triton
+
 
 class GatedLinearAttentionLayer(nn.Module):
     def __init__(self, d_model: int, n_heads: int, head_dim: int, chunk_size: int):
@@ -77,9 +79,14 @@ class GatedLinearAttentionLayer(nn.Module):
         v = self.v_proj(x).view(B, H, D)
         g = torch.sigmoid(self.gate_proj(x)).view(B, H, D)
         lw = self._decay(x).view(B, H, D)
-        mem = state["mem"]
-        mem = lw.exp().unsqueeze(-1) * mem + k.unsqueeze(-1) * v.unsqueeze(2)
-        y = (q.unsqueeze(-1) * mem).sum(dim=-2)
+        if use_triton(x):
+            from noxl.kernels.recurrent import gla_step
+
+            y, state["mem"] = gla_step(q, k, v, lw.exp(), state["mem"])
+        else:
+            mem = state["mem"]
+            mem = lw.exp().unsqueeze(-1) * mem + k.unsqueeze(-1) * v.unsqueeze(2)
+            y = (q.unsqueeze(-1) * mem).sum(dim=-2)
+            state["mem"] = mem
         y = y * g
-        state["mem"] = mem
         return self.out_proj(y.reshape(B, 1, H * D)), state

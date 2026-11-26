@@ -4,6 +4,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from noxl.kernels import use_triton
+
 
 class TitansLayer(nn.Module):
     def __init__(self, d_model: int, n_heads: int, head_dim: int):
@@ -65,8 +67,16 @@ class TitansLayer(nn.Module):
         theta = torch.sigmoid(self.theta_proj(x))
         mu = torch.sigmoid(self.mu_logit)
         u = torch.sigmoid(self.u_proj(x).view(B, H, D))
-        state["mem"], state["mom"], y = self._update(
-            state["mem"], state["mom"], q, k, v, eta.squeeze(1), theta.squeeze(1), mu
-        )
+        if use_triton(x):
+            from noxl.kernels.recurrent import titans_step
+
+            state["mem"], state["mom"], y = titans_step(
+                q, k, v, eta.squeeze(1), theta.squeeze(1), mu.expand(B, H),
+                state["mem"], state["mom"],
+            )
+        else:
+            state["mem"], state["mom"], y = self._update(
+                state["mem"], state["mom"], q, k, v, eta.squeeze(1), theta.squeeze(1), mu
+            )
         y = y * u
         return self.out_proj(y.reshape(B, 1, H * D)), state

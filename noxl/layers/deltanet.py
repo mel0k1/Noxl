@@ -2,6 +2,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from noxl.kernels import use_triton
+
 
 class GatedDeltaNetLayer(nn.Module):
     def __init__(self, d_model: int, n_heads: int, head_dim: int):
@@ -28,12 +30,17 @@ class GatedDeltaNetLayer(nn.Module):
         z = self.gate_proj(x).view(B, T, H, D)
         gamma = torch.exp(-F.softplus(self.gamma_proj(x)))
         beta = torch.sigmoid(self.beta_proj(x))
-        state = torch.zeros(B, H, D, D, device=x.device, dtype=x.dtype)
-        outputs = []
-        for t in range(T):
-            state, y_t = self._update(state, q[:, t], k[:, t], v[:, t], gamma[:, t], beta[:, t])
-            outputs.append(y_t)
-        y = torch.stack(outputs, dim=1)
+        if use_triton(x):
+            from noxl.kernels.delta_seq import delta_seq_fwd
+
+            y = delta_seq_fwd(q, k, v, gamma, beta)
+        else:
+            state = torch.zeros(B, H, D, D, device=x.device, dtype=x.dtype)
+            outputs = []
+            for t in range(T):
+                state, y_t = self._update(state, q[:, t], k[:, t], v[:, t], gamma[:, t], beta[:, t])
+                outputs.append(y_t)
+            y = torch.stack(outputs, dim=1)
         y = y * F.silu(z)
         return self.out_proj(y.reshape(B, T, H * D))
 
@@ -58,8 +65,13 @@ class GatedDeltaNetLayer(nn.Module):
         z = self.gate_proj(x).view(B, H, D)
         gamma = torch.exp(-F.softplus(self.gamma_proj(x)))
         beta = torch.sigmoid(self.beta_proj(x))
-        state["mem"], y = self._update(
-            state["mem"], q, k, v, gamma.squeeze(1), beta.squeeze(1)
-        )
+        if use_triton(x):
+            from noxl.kernels.recurrent import delta_step
+
+            y, state["mem"] = delta_step(q, k, v, gamma.squeeze(1), beta.squeeze(1), state["mem"])
+        else:
+            state["mem"], y = self._update(
+                state["mem"], q, k, v, gamma.squeeze(1), beta.squeeze(1)
+            )
         y = y * F.silu(z)
         return self.out_proj(y.reshape(B, 1, H * D)), state
