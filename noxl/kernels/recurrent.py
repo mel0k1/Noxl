@@ -88,6 +88,29 @@ def _titans_step_kernel(Q, K, V, ETA, THETA, MU, MEM, MOM, Y, D: tl.constexpr):
 
 
 @triton.jit
+def _mlstm_step_kernel(Q, K, V, FORGET, INP, STATE, NUM, Y, D: tl.constexpr):
+    pid = tl.program_id(0)
+    offs = tl.arange(0, D)
+    q = tl.load(Q + pid * D + offs)
+    k = tl.load(K + pid * D + offs)
+    v = tl.load(V + pid * D + offs)
+    f = tl.load(FORGET + pid)
+    i = tl.load(INP + pid)
+    base = STATE + pid * D * D
+    st = tl.load(base + offs[:, None] * D + offs[None, :])
+    num_base = NUM + pid * D
+    num = tl.load(num_base + offs)
+    st = st * f
+    num = num * f
+    st = st + i * v[:, None] * k[None, :]
+    num = num + i * k
+    y = tl.sum(st * q[None, :], axis=1)
+    tl.store(base + offs[:, None] * D + offs[None, :], st)
+    tl.store(num_base + offs, num)
+    tl.store(Y + pid * D + offs, y)
+
+
+@triton.jit
 def _ssd_step_kernel(V, B, C, A, STATE, Y, N: tl.constexpr, P: tl.constexpr):
     pid = tl.program_id(0)
     n = tl.arange(0, N)
@@ -135,6 +158,22 @@ def gla_step(q, k, v, g, state):
     y = torch.empty_like(q)
     _gla_step_kernel[(B * H,)](q, k, v, g, state, y, D=D)
     return y, state
+
+
+def retnet_step(q, k, v, decay, state):
+    B, H, D = q.shape
+    g = decay.view(1, H, 1).expand(B, H, D).reshape(B * H, D).contiguous()
+    return gla_step(q, k, v, g, state)
+
+
+def mlstm_step(q, k, v, f, i, state, num):
+    B, H, D = q.shape
+    q, k, v = _flat(q), _flat(k), _flat(v)
+    f, i = _flat(f), _flat(i)
+    state, num = _flat(state), _flat(num)
+    y = torch.empty_like(q)
+    _mlstm_step_kernel[(B * H,)](q, k, v, f, i, state, num, y, D=D)
+    return state, num, y
 
 
 def titans_step(q, k, v, eta, theta, mu, mem, mom):

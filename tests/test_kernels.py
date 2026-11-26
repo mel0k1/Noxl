@@ -82,6 +82,24 @@ def test_recurrent_step_gla(monkeypatch):
     _compare_layer(layer, x, 4, monkeypatch)
 
 
+def test_recurrent_step_mlstm(monkeypatch):
+    from noxl.layers.mlstm import MLSTMLayer
+
+    torch.manual_seed(7)
+    layer = MLSTMLayer(32, 2, 8, 8)
+    x = torch.randn(3, 1, 32)
+    _compare_layer(layer, x, 4, monkeypatch)
+
+
+def test_recurrent_step_retnet(monkeypatch):
+    from noxl.layers.retnet import RetNetLayer
+
+    torch.manual_seed(8)
+    layer = RetNetLayer(32, 2, 8, 8)
+    x = torch.randn(3, 1, 32)
+    _compare_layer(layer, x, 4, monkeypatch)
+
+
 def test_recurrent_step_titans(monkeypatch):
     torch.manual_seed(6)
     layer = TitansLayer(32, 2, 8)

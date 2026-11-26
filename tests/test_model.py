@@ -54,6 +54,34 @@ def test_generation_shapes_and_determinism():
     assert int(first[0, 3]) < 64
 
 
+def test_new_mixers_forward_backward():
+    torch.manual_seed(1)
+    cfg = NoxlConfig(
+        vocab_size=64,
+        d_model=32,
+        n_layers=4,
+        layer_types=["mlstm", "retnet", "mlstm", "retnet"],
+        n_heads=2,
+        head_dim=16,
+        d_state=16,
+        n_groups=2,
+        moe_layers=[1, 3],
+        n_experts=4,
+        top_k=2,
+        n_shared_experts=1,
+        chunk_size=16,
+    )
+    model = NoxlModel(cfg)
+    ids = torch.randint(0, 64, (2, 24))
+    targets = torch.randint(0, 64, (2, 24))
+    loss, logits = model.lm_loss(ids, targets)
+    assert logits.shape == (2, 24, 64)
+    assert torch.isfinite(loss)
+    loss.backward()
+    missing = [n for n, p in model.named_parameters() if p.requires_grad and p.grad is None]
+    assert missing == [], f"parameters without gradients: {missing}"
+
+
 def test_smoke_run_converges():
     from noxl.smoke import run
 

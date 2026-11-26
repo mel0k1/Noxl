@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-MIXER_TYPES = ("ssd", "deltanet", "gd2", "gla", "titans")
+MIXER_TYPES = ("ssd", "deltanet", "gd2", "gla", "mlstm", "retnet", "titans")
 
 DEFAULT_SCHEDULE = ["ssd", "deltanet", "ssd", "gd2", "ssd", "titans"]
 
