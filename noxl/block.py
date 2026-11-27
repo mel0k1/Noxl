@@ -30,7 +30,7 @@ def build_mixer(cfg: NoxlConfig, layer_type: str) -> nn.Module:
     if layer_type == "kda":
         return KimiDeltaAttentionLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "rwkv7":
-        return RWKV7Layer(cfg.d_model, cfg.n_heads, cfg.head_dim)
+        return RWKV7Layer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "ttt":
         return TestTimeTrainingLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "deltanet":

@@ -1,0 +1,16 @@
+decoupled seed 7: final 2.2139 mean50 2.2287 params 928512 (63s)
+decoupled seed 8: final 2.1928 mean50 2.2199 params 928512 (70s)
+   shared seed 7: final 2.2039 mean50 2.2317 params 862464 (72s)
+   shared seed 8: final 2.2027 mean50 2.2234 params 862464 (64s)
+    erase seed 7: final 2.1981 mean50 2.2269 params 862464 (69s)
+    erase seed 8: final 2.2007 mean50 2.2209 params 862464 (57s)
+    write seed 7: final 2.2005 mean50 2.2260 params 862464 (69s)
+    write seed 8: final 2.1995 mean50 2.2201 params 862464 (70s)
+     none seed 7: final 2.2084 mean50 2.2317 params 796416 (65s)
+     none seed 8: final 2.1996 mean50 2.2212 params 796416 (62s)
+summary:
+decoupled: params 928512 mean_loss_last50 2.2243
+   shared: params 862464 mean_loss_last50 2.2276
+    erase: params 862464 mean_loss_last50 2.2239
+    write: params 862464 mean_loss_last50 2.2231
+     none: params 796416 mean_loss_last50 2.2265

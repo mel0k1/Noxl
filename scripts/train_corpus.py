@@ -11,12 +11,12 @@ from noxl.generate import generate
 from noxl.model import NoxlModel
 
 
-def build_config(vocab_size: int) -> NoxlConfig:
+def build_config(vocab_size: int, schedule: list[str]) -> NoxlConfig:
     return NoxlConfig(
         vocab_size=vocab_size,
         d_model=256,
         n_layers=6,
-        layer_types=["ssd", "deltanet", "ssd", "gd2", "ssd", "titans"],
+        layer_types=schedule,
         n_heads=4,
         head_dim=64,
         d_state=32,
@@ -87,9 +87,17 @@ def main():
     parser.add_argument("--val-tokens", type=int, default=20000)
     parser.add_argument("--val-every", type=int, default=200)
     parser.add_argument("--save-every", type=int, default=500)
+    parser.add_argument("--schedule", default="ssd,deltanet,ssd,gd2,ssd,titans")
+    parser.add_argument("--chunk-size", type=int, default=64)
+    parser.add_argument("--tag", default="")
     parser.add_argument("--out-dir", default=".checkpoints")
     parser.add_argument("--asset-dir", default="assets")
     args = parser.parse_args()
+    schedule = [s.strip() for s in args.schedule.split(",")]
+    suffix = f"_{args.tag}" if args.tag else ""
+    if args.tag:
+        args.out_dir = args.out_dir + suffix
+        args.asset_dir = args.asset_dir + suffix
 
     torch.set_num_threads(2)
     torch.manual_seed(7)
@@ -111,7 +119,8 @@ def main():
     del buf
     split = ids.numel() - args.val_tokens
     train_ids, val_ids = ids[:split], ids[split:]
-    config = build_config(tokenizer.get_vocab_size())
+    config = build_config(tokenizer.get_vocab_size(), schedule)
+    config.chunk_size = args.chunk_size
     model = NoxlModel(config)
     n_params = sum(p.numel() for p in model.parameters())
     print(
@@ -172,9 +181,8 @@ def main():
         json.dump(config.__dict__, handle, indent=2)
     with open(os.path.join(args.out_dir, "losses.json"), "w") as handle:
         json.dump({"train": losses, "val": val_points}, handle)
-    plot_losses(
-        losses, val_points, n_params, os.path.join(args.asset_dir, "loss_curve_tinystories.png")
-    )
+    curve_name = f"loss_curve_tinystories{suffix}.png"
+    plot_losses(losses, val_points, n_params, os.path.join(args.asset_dir, curve_name))
 
     prompt_ids = tokenizer.encode("Once upon a time").ids
     sample = generate(model, prompt_ids, n_new_tokens=250, temperature=0.8, top_k=40)

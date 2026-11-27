@@ -57,6 +57,7 @@ The default schedule is `["ssd", "deltanet", "ssd", "gd2", "ssd", "titans"]` wit
 - `delta_seq`: fused sequential delta-rule forward (one program per batch-head, the whole sequence in registers), replacing the Python time loop for training;
 - `recurrent`: fused single-step updates for the delta-rule family, used by `generate()` for O(1) per-token inference;
 - `gd2_chunked`: chunkwise Gated DeltaNet-2 forward in WY form — a Triton kernel builds the strictly upper-triangular UT system from decay-weighted key products, the host inverts it per chunk, and a sequential kernel interleaves per-chunk outputs with the state pass; validated to 1e-7 against the recurrent reference.
+- `rwkv7_chunked`: chunkwise WY forward for the full RWKV-7 recurrence (vectorized PyTorch). The layer decays the input side of the state, so the per-token operator acts from the right; the chunk product factorizes into cumulative-decay diagonals plus rank-1 corrections in (U, W, B) buffers, giving batched-matmul reads and state updates. 3.2-3.6x faster than the naive time loop at T=512 (`scripts/bench_rwkv7_chunked.py`), validated to 3e-7.
 
 The PyTorch path stays the default on CPU; on CUDA tensors every layer dispatches to the Triton path automatically. `pytest -q` compares both paths to 1e-4.
 
@@ -111,6 +112,43 @@ Setup: 4-layer all-GD2 model (d_model 128, 4 heads x 32, SwiGLU FFN, no MoE), ch
 Reading: at this scale the spread is small (~0.005, about 0.2% relative). The decoupled gate beats its coupled variant (`shared`) by 0.0033 and the gate-free baseline (`none`) by 0.0022, while the single-gate variants (`erase`, `write`) land within seed noise of the decoupled one. So separate erase/write control is worth its extra parameters over coupling, and gating beats no gating at all — but the effect is modest at 0.9M params and 150 steps, so the harness ships in the repo to re-run at larger budgets. The numbers above are reproducible with `python scripts/ablate_gd2_gates.py` (outputs: `ablations/gd2_gates.{json,csv}` and the chart below).
 
 ![gate ablation](assets/gd2_gate_ablation.png)
+
+**Bigger-budget rerun.** Same harness at d_model 192 x 4 layers (2.08M params for `decoupled`), 300 steps, two seeds (`--tag big`):
+
+| mode | params | mean loss (last 50 steps) |
+| --- | --- | --- |
+| `decoupled` | 2,080,896 | 1.8149 |
+| `shared` | 1,932,672 | 1.8174 |
+| `erase` | 1,932,672 | 1.8181 |
+| `write` | 1,932,672 | 1.8144 |
+| `none` | 1,784,448 | 1.8048 |
+
+The decoupling verdict is stable across budgets: `decoupled` beats `shared` by 0.0025 here (0.0033 at the small scale). The gate-vs-no-gate verdict is not: at the larger model and longer training the gate-free baseline (`none`) overtakes everything by ~0.010 — with more capacity and steps, the data-dependent erase/write gates pay for their parameters only marginally on a 1 MB corpus, and the extra capacity is better spent elsewhere at this scale. Treat both tables as small-corpus evidence; the harness is the deliverable.
+
+![big gate ablation](assets/gd2_gate_ablation_big.png)
+
+## Mixer benchmark
+
+`scripts/bench_mixers.py` trains twelve 4-layer single-mixer models under an identical protocol (d_model 128, 4 heads x 32, SwiGLU FFN without MoE, char-level tiny shakespeare, batch 8 x seq 96, 150 steps, lr 1e-3 cosine, same seed and data batches) and ranks quality against throughput on a 2-core CPU:
+
+| mixer | params | mean loss (last 50) | tokens/s |
+| --- | --- | --- | --- |
+| ssd3 | 1.79M | **2.030** | 537 |
+| ssd | 0.87M | 2.048 | 6666 |
+| gd2 | 0.93M | 2.229 | 1516 |
+| deltanet | 0.73M | 2.236 | 2069 |
+| kda | 0.80M | 2.249 | 1910 |
+| hyena | 0.70M | 2.272 | 8892 |
+| rwkv7 | 0.87M | 2.303 | 734 |
+| mlstm | 0.74M | 2.308 | 9298 |
+| ttt | 0.73M | 2.311 | 1020 |
+| gla | 0.80M | 2.408 | 1279 |
+| titans | 0.73M | 2.465 | 1630 |
+| retnet | 0.73M | 2.519 | 11283 |
+
+Reading: the Mamba-3-style SSD3 layer is the clear quality leader but also the slowest per token on CPU (its chunked PyTorch path carries heavy einsums), while plain SSD reaches 97% of its quality at 12x the throughput — the pragmatic default schedule stays SSD-heavy with gated delta-rule layers mixed in. RWKV-7 and TTT are quality-competitive but throughput-bound by their Python-loop paths (the new chunked WY kernel closes part of that gap for RWKV-7). RetNet and GLA trail on quality. Params differ across rows because each layer type parameterizes differently; training budget and data are identical.
+
+![mixer benchmark](assets/mixer_bench.png)
 
 ## TinyStories run
 
@@ -205,6 +243,9 @@ Tracked as issues, contributions welcome:
 - ~~Full RWKV-7 recurrence with in-context learning rates~~ done
 - ~~TTT layers (test-time training with `torch.func`)~~ done
 - ~~Full erase/write decoupling ablations for the delta-rule family~~ done
+- ~~Chunkwise WY kernel for the full RWKV-7 recurrence~~ done
+- ~~Cross-mixer benchmark harness with a single-protocol leaderboard~~ done
+- ~~Large-budget gate ablation rerun~~ done; TinyStories with the new mixer schedule (`ssd3,kda,ssd3,rwkv7,ssd3,gd2`) in progress
 
 ## References
 

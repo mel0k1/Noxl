@@ -27,14 +27,16 @@ def load_ids() -> torch.Tensor:
     return torch.tensor([stoi[ch] for ch in text], dtype=torch.long)
 
 
-def build_config(vocab_size: int, gate_mode: str) -> NoxlConfig:
+def build_config(
+    vocab_size: int, gate_mode: str, d_model: int, n_layers: int, head_dim: int
+) -> NoxlConfig:
     return NoxlConfig(
         vocab_size=vocab_size,
-        d_model=128,
-        n_layers=4,
-        layer_types=["gd2"] * 4,
+        d_model=d_model,
+        n_layers=n_layers,
+        layer_types=["gd2"] * n_layers,
         n_heads=4,
-        head_dim=32,
+        head_dim=head_dim,
         ffn_mult=2.0,
         moe_layers=[],
         gd2_gate_mode=gate_mode,
@@ -56,9 +58,13 @@ def train_variant(
     seed: int,
     steps: int,
     seq_len: int = 96,
+    d_model: int = 128,
+    n_layers: int = 4,
+    head_dim: int = 32,
+    tag: str = "",
 ) -> dict:
     torch.manual_seed(seed)
-    model = NoxlModel(build_config(vocab_size, gate_mode))
+    model = NoxlModel(build_config(vocab_size, gate_mode, d_model, n_layers, head_dim))
     n_params = sum(p.numel() for p in model.parameters())
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.1)
     warmup = 20
@@ -87,6 +93,11 @@ def train_variant(
     result = {
         "gate_mode": gate_mode,
         "seed": seed,
+        "d_model": d_model,
+        "n_layers": n_layers,
+        "seq_len": seq_len,
+        "steps": steps,
+        "tag": tag,
         "params": n_params,
         "final_loss": losses[-1],
         "mean_loss_last50": sum(tail) / len(tail),
@@ -145,9 +156,14 @@ def main():
     parser.add_argument("--steps", type=int, default=300)
     parser.add_argument("--seeds", type=int, nargs="+", default=[7, 8])
     parser.add_argument("--seq-len", type=int, default=96)
+    parser.add_argument("--d-model", type=int, default=128)
+    parser.add_argument("--n-layers", type=int, default=4)
+    parser.add_argument("--head-dim", type=int, default=32)
+    parser.add_argument("--tag", type=str, default="")
     parser.add_argument("--out-dir", type=str, default="ablations")
     parser.add_argument("--asset-dir", type=str, default="assets")
     args = parser.parse_args()
+    suffix = f"_{args.tag}" if args.tag else ""
 
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     ids = load_ids()
@@ -156,7 +172,18 @@ def main():
     for gate_mode in VARIANTS:
         for seed in args.seeds:
             results.append(
-                train_variant(ids, vocab_size, gate_mode, seed, args.steps, args.seq_len)
+                train_variant(
+                    ids,
+                    vocab_size,
+                    gate_mode,
+                    seed,
+                    args.steps,
+                    args.seq_len,
+                    args.d_model,
+                    args.n_layers,
+                    args.head_dim,
+                    args.tag,
+                )
             )
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -181,10 +208,10 @@ def main():
             "params": runs[0]["params"],
             "mean_loss_last50": sum(r["mean_loss_last50"] for r in runs) / len(runs),
         }
-    summary_path = os.path.join(args.out_dir, "gd2_gates_summary.json")
+    summary_path = os.path.join(args.out_dir, "gd2_gates%s_summary.json" % suffix)
     with open(summary_path, "w", encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
-    plot(results, os.path.join(args.asset_dir, "gd2_gate_ablation.png"))
+    plot(results, os.path.join(args.asset_dir, "gd2_gate_ablation%s.png" % suffix))
     print("summary:")
     for gate_mode in VARIANTS:
         s = summary[gate_mode]

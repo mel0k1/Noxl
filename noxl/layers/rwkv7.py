@@ -3,13 +3,15 @@ import math
 import torch
 from torch import nn
 
+from noxl.kernels.rwkv7_chunked import rwkv7_chunked_fwd
 from noxl.norm import RMSNorm
 
 
 class RWKV7Layer(nn.Module):
-    def __init__(self, d_model: int, n_heads: int, head_dim: int):
+    def __init__(self, d_model: int, n_heads: int, head_dim: int, chunk_size: int = 32):
         super().__init__()
         self.d_model = d_model
+        self.chunk_size = chunk_size
         self.n_heads = n_heads
         self.head_dim = head_dim
         d_head = n_heads * head_dim
@@ -61,17 +63,22 @@ class RWKV7Layer(nn.Module):
         y_t = self.head_norm(read) + bonus
         return state, y_t
 
+    def _core(self, x: torch.Tensor, x_prev: torch.Tensor):
+        r, k, v, a, w, g = self._projections(x, x_prev)
+        kappa = k * self.xi
+        kappa = kappa / kappa.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+        coef = a * kappa
+        rep = k * (1.0 + self.replacement * (a - 1.0))
+        return r, kappa, coef, v, rep, w, g
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, T, _ = x.shape
         H, D = self.n_heads, self.head_dim
         prev = torch.cat([torch.zeros_like(x[:, :1]), x[:, :-1]], dim=1)
-        r, k, v, a, w, g = self._projections(x, prev)
-        state = torch.zeros(B, H, D, D, device=x.device, dtype=x.dtype)
-        outputs = []
-        for t in range(T):
-            state, y_t = self._update(state, r[:, t], k[:, t], v[:, t], a[:, t], w[:, t])
-            outputs.append(y_t)
-        y = torch.stack(outputs, dim=1)
+        r, kappa, coef, v, rep, w, g = self._core(x, prev)
+        reads, _ = rwkv7_chunked_fwd(r, kappa, coef, v, rep, w, self.chunk_size)
+        bonus = v * (r * (self.bonus * rep)).sum(-1, keepdim=True)
+        y = self.head_norm(reads) + bonus
         return self.out_proj((y * g).reshape(B, T, H * D))
 
     def init_state(self, batch_size: int, device: torch.device) -> dict:
