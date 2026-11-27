@@ -33,8 +33,7 @@ jobs:
 
           import torch
 
-          from noxl.config import build_config
-          from noxl.model import NoxlModel
+          from noxl.model import NoxlModel, build_config
 
           threads = os.cpu_count()
           print(f"torch {torch.__version__} | logical cores {threads}")
