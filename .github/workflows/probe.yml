@@ -1,0 +1,68 @@
+name: runner-probe
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Hardware info
+        run: |
+          echo "nproc: $(nproc)"
+          echo "cpu: $(grep 'model name' /proc/cpuinfo | head -1)"
+          free -h | head -2
+          df -h / | tail -1
+      - name: Install deps
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu safetensors
+      - name: Noxl training speed probe
+        run: |
+          python - <<'EOF'
+          import math
+          import os
+          import time
+
+          import torch
+
+          from noxl.config import build_config
+          from noxl.model import NoxlModel
+
+          threads = os.cpu_count()
+          print(f"torch {torch.__version__} | logical cores {threads}")
+          torch.set_num_threads(threads)
+          torch.manual_seed(7)
+
+          config = build_config(4096, ["ssd3", "kda", "ssd3", "rwkv7", "ssd3", "gd2"])
+          config.chunk_size = 32
+          model = NoxlModel(config)
+          n_params = sum(p.numel() for p in model.parameters())
+          optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=0.1)
+
+          gen = torch.Generator().manual_seed(1234)
+          batch, seq = 8, 128
+          vocab = 4096
+          losses = []
+          started = time.time()
+          steps = 30
+          for step in range(steps):
+              x = torch.randint(0, vocab, (batch, seq), generator=gen)
+              y = torch.randint(0, vocab, (batch, seq), generator=gen)
+              loss, _ = model.lm_loss(x, y)
+              optimizer.zero_grad()
+              loss.backward()
+              torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+              optimizer.step()
+              losses.append(loss.item())
+          rate = steps / (time.time() - started)
+          print(f"params {n_params/1e6:.2f}M | {steps} steps in {time.time()-started:.1f}s | {rate:.2f} it/s")
+          print(f"sandbox reference (2 cores): 0.38 it/s")
+          eta2000 = 2000 / rate / 60
+          print(f"projected 2000-step run at this rate: {eta2000:.0f} min")
+          EOF
