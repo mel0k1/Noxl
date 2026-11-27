@@ -10,7 +10,20 @@ HEAD_DIM = 16
 SEQ = 40
 CHUNK = 16
 
-MIXER_TYPES = ["ssd", "deltanet", "gd2", "gla", "mlstm", "retnet", "hyena", "titans"]
+MIXER_TYPES = [
+    "ssd",
+    "ssd3",
+    "deltanet",
+    "gd2",
+    "kda",
+    "gla",
+    "mlstm",
+    "retnet",
+    "hyena",
+    "rwkv7",
+    "ttt",
+    "titans",
+]
 
 
 def build(layer_type):

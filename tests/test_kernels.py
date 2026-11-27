@@ -4,7 +4,9 @@ import torch
 import noxl.kernels
 from noxl.kernels import TRITON_AVAILABLE
 from noxl.layers.deltanet import GatedDeltaNetLayer
+from noxl.layers.deltanet2 import GatedDeltaNet2Layer
 from noxl.layers.gla import GatedLinearAttentionLayer
+from noxl.layers.kda import KimiDeltaAttentionLayer
 from noxl.layers.ssd import SSDLayer
 from noxl.layers.titans import TitansLayer
 
@@ -96,6 +98,33 @@ def test_recurrent_step_retnet(monkeypatch):
 
     torch.manual_seed(8)
     layer = RetNetLayer(32, 2, 8, 8)
+    x = torch.randn(3, 1, 32)
+    _compare_layer(layer, x, 4, monkeypatch)
+
+
+def test_kda_seq_matches_loop(monkeypatch):
+    torch.manual_seed(9)
+    layer = KimiDeltaAttentionLayer(32, 2, 8)
+    x = torch.randn(2, 16, 32)
+    y_ref = layer(x)
+    monkeypatch.setattr(noxl.kernels, "FORCE_TRITON", True)
+    y_triton = layer(x)
+    torch.testing.assert_close(y_triton, y_ref, atol=1e-4, rtol=1e-4)
+
+
+def test_gd2_chunked_matches_loop(monkeypatch):
+    torch.manual_seed(10)
+    layer = GatedDeltaNet2Layer(32, 2, 8, chunk_size=8)
+    x = torch.randn(2, 20, 32)
+    y_ref = layer(x)
+    monkeypatch.setattr(noxl.kernels, "FORCE_TRITON", True)
+    y_triton = layer(x)
+    torch.testing.assert_close(y_triton, y_ref, atol=1e-4, rtol=1e-4)
+
+
+def test_recurrent_step_kda(monkeypatch):
+    torch.manual_seed(11)
+    layer = KimiDeltaAttentionLayer(32, 2, 8)
     x = torch.randn(3, 1, 32)
     _compare_layer(layer, x, 4, monkeypatch)
 

@@ -6,9 +6,13 @@ from noxl.layers import (
     GatedDeltaNetLayer,
     GatedLinearAttentionLayer,
     HyenaLayer,
+    KimiDeltaAttentionLayer,
+    Mamba3Layer,
     MLSTMLayer,
     RetNetLayer,
+    RWKV7Layer,
     SSDLayer,
+    TestTimeTrainingLayer,
     TitansLayer,
 )
 from noxl.layers.ff import SwiGLU
@@ -21,10 +25,18 @@ def build_mixer(cfg: NoxlConfig, layer_type: str) -> nn.Module:
         return SSDLayer(
             cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.d_state, cfg.n_groups, cfg.chunk_size
         )
+    if layer_type == "ssd3":
+        return Mamba3Layer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.d_state, cfg.chunk_size)
+    if layer_type == "kda":
+        return KimiDeltaAttentionLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
+    if layer_type == "rwkv7":
+        return RWKV7Layer(cfg.d_model, cfg.n_heads, cfg.head_dim)
+    if layer_type == "ttt":
+        return TestTimeTrainingLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "deltanet":
         return GatedDeltaNetLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "gd2":
-        return GatedDeltaNet2Layer(cfg.d_model, cfg.n_heads, cfg.head_dim)
+        return GatedDeltaNet2Layer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "gla":
         return GatedLinearAttentionLayer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "mlstm":
