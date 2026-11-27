@@ -6,10 +6,11 @@ from noxl.kernels import use_triton
 
 
 class GatedDeltaNet2Layer(nn.Module):
-    def __init__(self, d_model: int, n_heads: int, head_dim: int):
+    def __init__(self, d_model: int, n_heads: int, head_dim: int, chunk_size: int = 64):
         super().__init__()
         self.n_heads = n_heads
         self.head_dim = head_dim
+        self.chunk_size = chunk_size
         d_head = n_heads * head_dim
         self.q_proj = nn.Linear(d_model, d_head, bias=False)
         self.k_proj = nn.Linear(d_model, d_head, bias=False)
@@ -41,9 +42,14 @@ class GatedDeltaNet2Layer(nn.Module):
         erase = erase.view(B, T, H, D)
         write = write.view(B, T, H, D)
         if use_triton(x, D):
-            from noxl.kernels.delta_seq import gd2_seq_fwd
+            if T > self.chunk_size:
+                from noxl.kernels.gd2_chunked import gd2_chunked_fwd
 
-            y = gd2_seq_fwd(q, k, v, alpha, erase, write)
+                y, _ = gd2_chunked_fwd(q, k, v, alpha, erase, write, self.chunk_size)
+            else:
+                from noxl.kernels.delta_seq import gd2_seq_fwd
+
+                y = gd2_seq_fwd(q, k, v, alpha, erase, write)
         else:
             state = torch.zeros(B, H, D, D, device=x.device, dtype=x.dtype)
             outputs = []

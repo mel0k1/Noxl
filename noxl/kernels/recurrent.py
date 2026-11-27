@@ -151,6 +151,34 @@ def gd2_step(q, k, v, alpha, erase, write, state):
     return y, state
 
 
+@triton.jit
+def _kda_step_kernel(Q, K, V, ALPHA, BETA, STATE, Y, D: tl.constexpr):
+    pid = tl.program_id(0)
+    offs = tl.arange(0, D)
+    q = tl.load(Q + pid * D + offs)
+    k = tl.load(K + pid * D + offs)
+    v = tl.load(V + pid * D + offs)
+    a = tl.load(ALPHA + pid * D + offs)
+    b = tl.load(BETA + pid)
+    base = STATE + pid * D * D
+    st = tl.load(base + offs[:, None] * D + offs[None, :])
+    st = st * a[None, :]
+    pred = tl.sum(st * k[None, :], axis=1)
+    st = st + b * (v - pred)[:, None] * k[None, :]
+    y = tl.sum(st * q[None, :], axis=1)
+    tl.store(base + offs[:, None] * D + offs[None, :], st)
+    tl.store(Y + pid * D + offs, y)
+
+
+def kda_step(q, k, v, alpha, beta, state):
+    B, H, D = q.shape
+    q, k, v = _flat(q), _flat(k), _flat(v)
+    alpha, beta, state = _flat(alpha), _flat(beta), _flat(state)
+    y = torch.empty_like(q)
+    _kda_step_kernel[(B * H,)](q, k, v, alpha, beta, state, y, D=D)
+    return y, state
+
+
 def gla_step(q, k, v, g, state):
     B, H, D = q.shape
     q, k, v, g = _flat(q), _flat(k), _flat(v), _flat(g)
