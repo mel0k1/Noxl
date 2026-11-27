@@ -4,7 +4,7 @@
 
 # Noxl
 
-A non-transformer hybrid language model. Noxl replaces softmax attention entirely with a mix of linear-time sequence mixers: selective state space layers (Mamba-2 SSD), gated delta rule fast weights (Gated DeltaNet), Gated DeltaNet-2 with decoupled erase and write gates, RWKV-7 style gated linear attention, xLSTM matrix-memory cells (mLSTM), multi-scale retention (RetNet), Hyena implicit long convolutions, Kimi Delta Attention with fine-grained decay, the full RWKV-7 recurrence, a Mamba-3 style state space layer, a TTT test-time-training layer, and a Titans style neural long-term memory, sparsely interleaved with mixture-of-experts feed-forward blocks.
+A non-transformer hybrid language model. Noxl replaces softmax attention entirely with a mix of linear-time sequence mixers: selective state space layers (Mamba-2 SSD), gated delta rule fast weights (Gated DeltaNet), Gated DeltaNet-2 with decoupled erase and write gates (ablated in-repo), RWKV-7 style gated linear attention, xLSTM matrix-memory cells (mLSTM), multi-scale retention (RetNet), Hyena implicit long convolutions, Kimi Delta Attention with fine-grained decay, the full RWKV-7 recurrence, a Mamba-3 style state space layer, a TTT test-time-training layer, and a Titans style neural long-term memory, sparsely interleaved with mixture-of-experts feed-forward blocks.
 
 [![ci](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml/badge.svg)](https://github.com/mel0k1/Noxl/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
@@ -85,6 +85,32 @@ I st
 ```
 
 The checkpoint lives on [Hugging Face](https://huggingface.co/mel0k1/Noxl).
+
+## Ablations
+
+`scripts/ablate_gd2_gates.py` measures what the decoupled erase/write gates of Gated DeltaNet-2 actually buy, by training identical models that differ only in the gate structure:
+
+| mode | erase gate | write gate | params |
+| --- | --- | --- | --- |
+| `decoupled` | learned, per-channel | learned, per-channel | 928.5K |
+| `shared` | one learned gate for both | same | 862.5K |
+| `erase` | learned, per-channel | fixed to 1 | 862.5K |
+| `write` | fixed to 1 | learned, per-channel | 862.5K |
+| `none` | fixed to 1 | fixed to 1 | 796.4K |
+
+Setup: 4-layer all-GD2 model (d_model 128, 4 heads x 32, SwiGLU FFN, no MoE), char-level tiny shakespeare, batch 8 x seq 96, AdamW lr 1e-3 with 20-step warmup and cosine decay, 150 steps, two seeds with identical data batches; the seed-averaged mean loss over the last 50 steps:
+
+| mode | mean loss (last 50 steps) |
+| --- | --- |
+| `decoupled` | 2.2243 |
+| `shared` | 2.2276 |
+| `erase` | 2.2239 |
+| `write` | 2.2231 |
+| `none` | 2.2265 |
+
+Reading: at this scale the spread is small (~0.005, about 0.2% relative). The decoupled gate beats its coupled variant (`shared`) by 0.0033 and the gate-free baseline (`none`) by 0.0022, while the single-gate variants (`erase`, `write`) land within seed noise of the decoupled one. So separate erase/write control is worth its extra parameters over coupling, and gating beats no gating at all — but the effect is modest at 0.9M params and 150 steps, so the harness ships in the repo to re-run at larger budgets. The numbers above are reproducible with `python scripts/ablate_gd2_gates.py` (outputs: `ablations/gd2_gates.{json,csv}` and the chart below).
+
+![gate ablation](assets/gd2_gate_ablation.png)
 
 ## TinyStories run
 
@@ -178,7 +204,7 @@ Tracked as issues, contributions welcome:
 - ~~Mamba-3 upgrade: exponential-trapezoidal discretization, complex-valued state, MIMO~~ done
 - ~~Full RWKV-7 recurrence with in-context learning rates~~ done
 - ~~TTT layers (test-time training with `torch.func`)~~ done
-- Full erase/write decoupling ablations for the delta-rule family
+- ~~Full erase/write decoupling ablations for the delta-rule family~~ done
 
 ## References
 

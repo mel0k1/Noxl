@@ -17,6 +17,8 @@ MIXER_TYPES = (
 
 DEFAULT_SCHEDULE = ["ssd", "deltanet", "ssd", "gd2", "ssd", "titans"]
 
+GATE_MODES = ("decoupled", "shared", "erase", "write", "none")
+
 
 @dataclass
 class NoxlConfig:
@@ -36,6 +38,7 @@ class NoxlConfig:
     aux_loss_weight: float = 0.01
     tie_embeddings: bool = True
     chunk_size: int = 64
+    gd2_gate_mode: str = "decoupled"
 
     def __post_init__(self):
         if len(self.layer_types) != self.n_layers:
@@ -45,6 +48,8 @@ class NoxlConfig:
         for layer_type in self.layer_types:
             if layer_type not in MIXER_TYPES:
                 raise ValueError(f"unknown mixer type: {layer_type}")
+        if self.gd2_gate_mode not in GATE_MODES:
+            raise ValueError(f"unknown gate mode: {self.gd2_gate_mode}")
         if self.moe_layers is None:
             self.moe_layers = list(range(1, self.n_layers, 2))
         self.moe_layers = [i for i in self.moe_layers if 0 <= i < self.n_layers]

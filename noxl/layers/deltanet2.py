@@ -2,32 +2,61 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from noxl.config import GATE_MODES
 from noxl.kernels import use_triton
 
 
 class GatedDeltaNet2Layer(nn.Module):
-    def __init__(self, d_model: int, n_heads: int, head_dim: int, chunk_size: int = 64):
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int,
+        head_dim: int,
+        chunk_size: int = 64,
+        gate_mode: str = "decoupled",
+    ):
         super().__init__()
+        if gate_mode not in GATE_MODES:
+            raise ValueError(f"unknown gate mode: {gate_mode}")
         self.n_heads = n_heads
         self.head_dim = head_dim
         self.chunk_size = chunk_size
+        self.gate_mode = gate_mode
         d_head = n_heads * head_dim
         self.q_proj = nn.Linear(d_model, d_head, bias=False)
         self.k_proj = nn.Linear(d_model, d_head, bias=False)
         self.v_proj = nn.Linear(d_model, d_head, bias=False)
         self.gate_proj = nn.Linear(d_model, d_head, bias=False)
-        self.erase_proj = nn.Linear(d_model, d_head, bias=True)
-        self.write_proj = nn.Linear(d_model, d_head, bias=True)
+        if gate_mode in ("decoupled", "erase"):
+            self.erase_proj = nn.Linear(d_model, d_head, bias=True)
+            nn.init.constant_(self.erase_proj.bias, 2.0)
+        if gate_mode in ("decoupled", "write"):
+            self.write_proj = nn.Linear(d_model, d_head, bias=True)
+            nn.init.constant_(self.write_proj.bias, 2.0)
+        if gate_mode == "shared":
+            self.ew_proj = nn.Linear(d_model, d_head, bias=True)
+            nn.init.constant_(self.ew_proj.bias, 2.0)
         self.decay_proj = nn.Linear(d_model, d_head, bias=True)
-        nn.init.constant_(self.erase_proj.bias, 2.0)
-        nn.init.constant_(self.write_proj.bias, 2.0)
         nn.init.constant_(self.decay_proj.bias, -3.0)
         self.out_proj = nn.Linear(d_head, d_model, bias=False)
 
     def _gates(self, x: torch.Tensor):
         alpha = torch.exp(-F.softplus(self.decay_proj(x)).clamp(max=15.0))
-        erase = torch.sigmoid(self.erase_proj(x))
-        write = torch.sigmoid(self.write_proj(x))
+        if self.gate_mode == "decoupled":
+            erase = torch.sigmoid(self.erase_proj(x))
+            write = torch.sigmoid(self.write_proj(x))
+        elif self.gate_mode == "shared":
+            erase = torch.sigmoid(self.ew_proj(x))
+            write = erase
+        elif self.gate_mode == "erase":
+            erase = torch.sigmoid(self.erase_proj(x))
+            write = torch.ones_like(alpha)
+        elif self.gate_mode == "write":
+            erase = torch.ones_like(alpha)
+            write = torch.sigmoid(self.write_proj(x))
+        else:
+            erase = torch.ones_like(alpha)
+            write = torch.ones_like(alpha)
         return alpha, erase, write
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

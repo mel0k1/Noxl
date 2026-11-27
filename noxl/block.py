@@ -36,7 +36,9 @@ def build_mixer(cfg: NoxlConfig, layer_type: str) -> nn.Module:
     if layer_type == "deltanet":
         return GatedDeltaNetLayer(cfg.d_model, cfg.n_heads, cfg.head_dim)
     if layer_type == "gd2":
-        return GatedDeltaNet2Layer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
+        return GatedDeltaNet2Layer(
+            cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size, cfg.gd2_gate_mode
+        )
     if layer_type == "gla":
         return GatedLinearAttentionLayer(cfg.d_model, cfg.n_heads, cfg.head_dim, cfg.chunk_size)
     if layer_type == "mlstm":

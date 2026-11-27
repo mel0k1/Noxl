@@ -1,0 +1,22 @@
+{
+  "decoupled": {
+    "params": 928512,
+    "mean_loss_last50": 2.224263586997986
+  },
+  "shared": {
+    "params": 862464,
+    "mean_loss_last50": 2.227561583518982
+  },
+  "erase": {
+    "params": 862464,
+    "mean_loss_last50": 2.223895773887634
+  },
+  "write": {
+    "params": 862464,
+    "mean_loss_last50": 2.2230754041671754
+  },
+  "none": {
+    "params": 796416,
+    "mean_loss_last50": 2.226454803943634
+  }
+}
