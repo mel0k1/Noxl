@@ -21,7 +21,9 @@ jobs:
           free -h | head -2
           df -h / | tail -1
       - name: Install deps
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu safetensors
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install safetensors
       - name: Noxl training speed probe
         run: |
           python - <<'EOF'
