@@ -109,7 +109,7 @@ Setup: 4-layer all-GD2 model (d_model 128, 4 heads x 32, SwiGLU FFN, no MoE), ch
 | `write` | 2.2231 |
 | `none` | 2.2265 |
 
-Reading: at this scale the spread is small (~0.005, about 0.2% relative). The decoupled gate beats its coupled variant (`shared`) by 0.0033 and the gate-free baseline (`none`) by 0.0022, while the single-gate variants (`erase`, `write`) land within seed noise of the decoupled one. So separate erase/write control is worth its extra parameters over coupling, and gating beats no gating at all — but the effect is modest at 0.9M params and 150 steps, so the harness ships in the repo to re-run at larger budgets. The numbers above are reproducible with `python scripts/ablate_gd2_gates.py` (outputs: `ablations/gd2_gates.{json,csv}` and the chart below).
+Reading: at this scale the spread is small (~0.005, about 0.2% relative). The decoupled gate beats its coupled variant (`shared`) by 0.0033 and the gate-free baseline (`none`) by 0.0022, while the single-gate variants (`erase`, `write`) land within seed noise of the decoupled one. So separate erase/write control is worth its extra parameters over coupling, and gating beats no gating at all — but the effect is modest at 0.9M params and 150 steps, so the harness ships in the repo to re-run at larger budgets. The numbers above are reproducible with `python scripts/ablate_gd2_gates.py` (outputs: `ablations/gd2_gates_big.{json,csv}` for this rerun and the chart below).
 
 ![gate ablation](assets/gd2_gate_ablation.png)
 
