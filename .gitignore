@@ -12,3 +12,5 @@ venv/
 *.bin
 *.safetensors
 .DS_Store
+runs/
+data/
