@@ -164,6 +164,34 @@ The same stack trained longer on a distilled corpus: a 20 MB subset of [TinyStor
 
 ![TinyStories loss curve](assets/loss_curve_tinystories.png)
 
+### New-mixers schedule comparison
+
+A second run with the same stack swaps the schedule to the newer mixers — `ssd3,kda,ssd3,rwkv7,ssd3,gd2` (Mamba-3 SSD3 as the anchor, Kimi Delta Attention, full RWKV-7 with its chunked WY kernel, Gated DeltaNet-2) — under the same protocol: 10M-scale model (11.15M params, MoE on layers 1/3/5, chunk size 32), BPE 4k, batch 8 x seq 128, 2000 steps, lr 3e-3 with cosine decay. The corpus is a freshly regenerated 20 MB TinyStories subset (the original file was lost to a sandbox recycle), so the comparison is metrics-vs-metrics; the baseline checkpoint itself no longer exists to re-evaluate.
+
+| metric | baseline schedule | new-mixers schedule |
+| --- | --- | --- |
+| layer types | `ssd/deltanet/ssd/gd2/ssd/titans` | `ssd3/kda/ssd3/rwkv7/ssd3/gd2` |
+| params | 10.01M | 11.15M |
+| tokens seen | 3.28M (0.66 epochs) | 2.05M (0.41 epochs) |
+| initial loss | 8.42 | 8.43 |
+| final train loss | 2.85 | 3.09 (mean last 50: 3.01) |
+| **final validation loss** | 3.10 | **2.90** |
+| training rate | 0.87 it/s | 0.38 it/s |
+
+The new-mixers run reaches a lower validation loss (2.90 vs 3.10, -6.5% relative) while seeing 38% fewer tokens — a better loss per token at the same step budget, consistent with the mixer-benchmark leader: SSD3 layers pull most of the weight, and the gated delta-rule layers (KDA, GD2, RWKV-7) add recall-heavy capacity between them. The cost is throughput: 0.38 vs 0.87 it/s on the same 2-core CPU, mostly the heavier SSD3 einsum path plus the RWKV-7 recurrence (its new chunked WY kernel already closed part of that gap). Validation descended monotonically (3.55 -> 3.34 -> 3.23 -> 3.13 -> 3.03 -> 2.98 -> 2.94 -> 2.90), with no signs of saturation — a longer budget should widen the gap.
+
+![new-mixers loss curve](assets/loss_curve_tinystories_newmixers.png)
+
+Sample from the final checkpoint, prompt `Once upon a time` (temperature 0.8, top-k 40):
+
+```
+Once upon a time, there was a little bird named Spot. Max loved to play outside and
+play with his toys. One day, Timmy's mom told him that he was going to tell his mom.
+As they got there, Lily saw a big box of toys. She asked for help, but it was too
+busy. Lily didn't want to learn it, but she didn't want to be too hard. So, she
+started to move her toy and started to cry.
+```
+
 Sample from the final checkpoint, prompt `Once upon a time` (temperature 0.8, top-k 40):
 
 ```

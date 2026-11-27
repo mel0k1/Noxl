@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--schedule", default="ssd,deltanet,ssd,gd2,ssd,titans")
     parser.add_argument("--chunk-size", type=int, default=64)
     parser.add_argument("--tag", default="")
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("--out-dir", default=".checkpoints")
     parser.add_argument("--asset-dir", default="assets")
     args = parser.parse_args()
@@ -141,10 +142,29 @@ def main():
     generator = torch.Generator().manual_seed(1234)
     losses = []
     val_points = []
+    start_step = 0
+    if args.resume:
+        ckpt = os.path.join(args.out_dir, "model.safetensors")
+        history = os.path.join(args.out_dir, "losses.json")
+        if os.path.exists(ckpt) and os.path.exists(history):
+            from safetensors.torch import load_file
+
+            state = load_file(ckpt)
+            model.load_state_dict(state, strict=False)
+            with open(history, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            losses = list(saved["train"])
+            val_points = [tuple(p) for p in saved["val"]]
+            start_step = len(losses)
+            for _ in range(start_step):
+                scheduler.step()
+            print(f"resumed from step {start_step} (optimizer state fresh, brief re-warmup)")
+        else:
+            print("resume requested but no checkpoint found, training from scratch")
     started = time.time()
     os.makedirs(args.out_dir, exist_ok=True)
     os.makedirs(args.asset_dir, exist_ok=True)
-    for step in range(args.steps):
+    for step in range(start_step, args.steps):
         x, y = random_batch(train_ids, args.batch_size, args.seq_len, generator)
         loss, _ = model.lm_loss(x, y)
         optimizer.zero_grad()
@@ -153,8 +173,9 @@ def main():
         optimizer.step()
         scheduler.step()
         losses.append(loss.item())
-        if (step + 1) % 25 == 0 or step == 0:
-            rate = (step + 1) / (time.time() - started)
+        if (step + 1) % 25 == 0 or step == start_step:
+            done = step + 1 - start_step
+            rate = done / (time.time() - started)
             eta = (args.steps - step - 1) / rate / 60
             print(
                 f"step {step + 1:5d} loss {losses[-1]:.4f} lr {scheduler.get_last_lr()[0]:.2e} "
@@ -170,6 +191,8 @@ def main():
 
             state = {k: v for k, v in model.state_dict().items() if k != "lm_head.weight"}
             save_file(state, os.path.join(args.out_dir, "model.safetensors"))
+            with open(os.path.join(args.out_dir, "config.json"), "w") as handle:
+                json.dump(config.__dict__, handle, indent=2)
             with open(os.path.join(args.out_dir, "losses.json"), "w") as handle:
                 json.dump({"train": losses, "val": val_points}, handle)
 

@@ -166,6 +166,34 @@ I st
 
 ![TinyStories loss curve](assets/loss_curve_tinystories.png)
 
+### Сравнение с новым расписанием микшеров
+
+Второй прогон на том же стеке меняет расписание на новые микшеры — `ssd3,kda,ssd3,rwkv7,ssd3,gd2` (SSD3 в стиле Mamba-3 как якорь, Kimi Delta Attention, полная RWKV-7 с чанковым WY-ядром, Gated DeltaNet-2) — при том же протоколе: модель 10M-масштаба (11.15M параметров, MoE на слоях 1/3/5, chunk size 32), BPE 4k, batch 8 x seq 128, 2000 шагов, lr 3e-3 с cosine-затуханием. Корпус — заново регенерированное подмножество TinyStories на 20 МБ (исходный файл потерян при перезапуске песочницы), поэтому сравнение — метрики-против-метрик; чекпоинт baseline больше не существует для переоценки.
+
+| метрика | baseline-расписание | новое расписание |
+| --- | --- | --- |
+| типы слоёв | `ssd/deltanet/ssd/gd2/ssd/titans` | `ssd3/kda/ssd3/rwkv7/ssd3/gd2` |
+| параметры | 10.01M | 11.15M |
+| увидено токенов | 3.28M (0.66 эпохи) | 2.05M (0.41 эпохи) |
+| начальный лосс | 8.42 | 8.43 |
+| финальный train лосс | 2.85 | 3.09 (средние 50 шагов: 3.01) |
+| **финальный validation лосс** | 3.10 | **2.90** |
+| скорость обучения | 0.87 it/s | 0.38 it/s |
+
+Прогон с новыми микшерами достигает меньшего validation лосса (2.90 против 3.10, −6.5% относительно), увидев на 38% меньше токенов — лучшее качество на токен при том же бюджете шагов, что согласуется с лидером бенчмарка микшеров: SSD3-слои тянут основную часть, а гейтованные дельта-правила (KDA, GD2, RWKV-7) добавляют ёмкость для воспроизведения деталей между ними. Цена — throughput: 0.38 против 0.87 it/s на том же 2-ядерном CPU, в основном из-за тяжёлого einsum-пути SSD3 и рекуррентности RWKV-7 (новое чанковое WY-ядро уже закрыло часть разрыва). Validation снижался монотонно (3.55 -> 3.34 -> 3.23 -> 3.13 -> 3.03 -> 2.98 -> 2.94 -> 2.90) без признаков насыщения — больший бюджет должен увеличить разрыв.
+
+![новое расписание, кривая лосса](assets/loss_curve_tinystories_newmixers.png)
+
+Сэмпл из финального чекпоинта, промпт `Once upon a time` (temperature 0.8, top-k 40):
+
+```
+Once upon a time, there was a little bird named Spot. Max loved to play outside and
+play with his toys. One day, Timmy's mom told him that he was going to tell his mom.
+As they got there, Lily saw a big box of toys. She asked for help, but it was too
+busy. Lily didn't want to learn it, but she didn't want to be too hard. So, she
+started to move her toy and started to cry.
+```
+
 Сэмпл из финального чекпойнта, промпт `Once upon a time` (temperature 0.8, top-k 40):
 
 ```
