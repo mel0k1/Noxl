@@ -12,6 +12,9 @@ def _layer(gate_mode="decoupled"):
     return GatedDeltaNet2Layer(32, 2, 8, gate_mode=gate_mode)
 
 
+needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="triton kernels need cuda")
+
+
 def test_forward_step_equivalence():
     layer = _layer()
     layer.eval()
@@ -27,6 +30,7 @@ def test_forward_step_equivalence():
     torch.testing.assert_close(y_streamed, y_parallel, atol=1e-4, rtol=1e-4)
 
 
+@needs_cuda
 def test_gd2_seq_kernel_matches_loop(monkeypatch):
     layer = _layer()
     x = torch.randn(2, 16, 32)
@@ -36,6 +40,7 @@ def test_gd2_seq_kernel_matches_loop(monkeypatch):
     torch.testing.assert_close(y_triton, y_ref, atol=1e-4, rtol=1e-4)
 
 
+@needs_cuda
 def test_gd2_step_kernel_matches_update(monkeypatch):
     layer = _layer()
     x = torch.randn(3, 1, 32)
@@ -107,6 +112,7 @@ def test_forward_step_equivalence_per_gate_mode(gate_mode):
     torch.testing.assert_close(y_streamed, y_parallel, atol=1e-4, rtol=1e-4)
 
 
+@needs_cuda
 @pytest.mark.parametrize("gate_mode", GATE_MODES)
 def test_seq_kernel_matches_loop_per_gate_mode(monkeypatch, gate_mode):
     layer = _layer(gate_mode)

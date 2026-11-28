@@ -10,7 +10,9 @@ from noxl.layers.kda import KimiDeltaAttentionLayer
 from noxl.layers.ssd import SSDLayer
 from noxl.layers.titans import TitansLayer
 
-pytestmark = pytest.mark.skipif(not TRITON_AVAILABLE, reason="triton not installed")
+pytestmark = pytest.mark.skipif(
+    not TRITON_AVAILABLE or not torch.cuda.is_available(), reason="triton kernels need cuda"
+)
 
 
 def _compare_layer(layer, x, steps, monkeypatch, tol=1e-4):

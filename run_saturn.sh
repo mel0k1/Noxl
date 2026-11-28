@@ -1,25 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}."
 
 DATA="${NOXL_DATA:-data/mix_ru_en.txt}"
-OUT_DIR="${NOXL_OUT_DIR:-runs/colab}"
-STEPS="${NOXL_STEPS:-2000}"
+OUT_DIR="${NOXL_OUT_DIR:-runs/saturn}"
+STEPS="${NOXL_STEPS:-20000}"
 VOCAB="${NOXL_VOCAB:-16384}"
 DATA_MB="${NOXL_DATA_MB:-1500}"
+CKPT_REPO="${NOXL_HF_CKPT_REPO:-mel0k1/Noxl-runs}"
+DATA_REPO="${NOXL_HF_DATA_REPO:-mel0k1/Noxl-data}"
 
 mkdir -p "$OUT_DIR" "$(dirname "$DATA")"
-python -c "import datasets, tokenizers, safetensors, matplotlib" 2>/dev/null \
-  || pip install -q tokenizers datasets safetensors matplotlib
+python -c "import datasets, tokenizers, safetensors, matplotlib, huggingface_hub" 2>/dev/null \
+  || pip install -q tokenizers datasets safetensors matplotlib huggingface_hub
+python -c "import torch" 2>/dev/null || pip install -q torch
+
+if [ "${NOXL_TESTS:-0}" = "1" ]; then
+  python -m pytest -q tests
+fi
 
 if [ ! -s "$DATA" ]; then
-  python scripts/build_dataset.py --out "$DATA" --target-mb "$DATA_MB"
+  python scripts/fetch_dataset.py --out "$DATA" --repo "$DATA_REPO" --target-mb "$DATA_MB"
 fi
 
 TOKENIZER="${NOXL_TOKENIZER:-$OUT_DIR/tokenizer.json}"
 if [ ! -s "$TOKENIZER" ]; then
   python scripts/prepare_tokenizer.py --data "$DATA" --vocab-size "$VOCAB" --out "$TOKENIZER"
 fi
+
+PUSH_PID=""
+if [ -n "${HF_TOKEN:-}" ]; then
+  python scripts/push_hf.py --dir "$OUT_DIR" --repo "$CKPT_REPO" --watch --interval 1800 --stop-at "$STEPS" &
+  PUSH_PID=$!
+fi
+trap '[ -n "$PUSH_PID" ] && kill "$PUSH_PID" 2>/dev/null || true' EXIT
 
 python scripts/train_corpus.py \
   --data "$DATA" \
@@ -30,7 +45,7 @@ python scripts/train_corpus.py \
   --save-every 250 \
   --schedule "${NOXL_SCHEDULE:-ssd3,kda,ssd3,rwkv7,ssd3,gd2}" \
   --d-model "${NOXL_D_MODEL:-384}" \
-  --n-layers "${NOXL_N_LAYERS:-11}" \
+  --n-layers "${NOXL_N_LAYERS:-6}" \
   --d-state "${NOXL_D_STATE:-64}" \
   --n-groups "${NOXL_N_GROUPS:-4}" \
   --ffn-mult "${NOXL_FFN_MULT:-2.0}" \
@@ -44,3 +59,7 @@ python scripts/train_corpus.py \
   --precision "${NOXL_PRECISION:-auto}" \
   --chunk-size "${NOXL_CHUNK:-32}" \
   --resume ${NOXL_TRAIN_ARGS:-}
+
+if [ -n "${HF_TOKEN:-}" ]; then
+  python scripts/push_hf.py --dir "$OUT_DIR" --repo "$CKPT_REPO" || true
+fi
