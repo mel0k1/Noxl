@@ -20,16 +20,28 @@ def main():
     args = parser.parse_args()
     if args.repo:
         try:
-            from huggingface_hub import hf_hub_download
+            from huggingface_hub import hf_hub_download, list_repo_files
 
-            path = hf_hub_download(
-                args.repo,
-                "mix_ru_en.txt",
-                repo_type="dataset",
-                token=os.environ.get("HF_TOKEN"),
-            )
-            os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-            shutil.copyfile(path, args.out)
+            token = os.environ.get("HF_TOKEN")
+            names = list_repo_files(args.repo, repo_type="dataset", token=token)
+            if "mix_ru_en.txt" in names:
+                path = hf_hub_download(
+                    args.repo, "mix_ru_en.txt", repo_type="dataset", token=token
+                )
+                os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+                shutil.copyfile(path, args.out)
+            else:
+                part_names = sorted(n for n in names if n.startswith("mix_ru_en.part"))
+                if not part_names:
+                    raise RuntimeError(f"{args.repo} has no mix_ru_en.txt or parts")
+                os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+                with open(args.out, "wb") as out:
+                    for name in part_names:
+                        path = hf_hub_download(
+                            args.repo, name, repo_type="dataset", token=token
+                        )
+                        with open(path, "rb") as handle:
+                            shutil.copyfileobj(handle, out)
             print(f"dataset {args.out} <- {args.repo}")
             return
         except Exception as exc:
