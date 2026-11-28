@@ -31,6 +31,7 @@ fi
 
 PUSH_PID=""
 if [ -n "${HF_TOKEN:-}" ]; then
+  python scripts/fetch_checkpoint.py --dir "$OUT_DIR" --repo "$CKPT_REPO" || true
   python scripts/push_hf.py --dir "$OUT_DIR" --repo "$CKPT_REPO" --watch --interval 1800 --stop-at "$STEPS" &
   PUSH_PID=$!
 fi

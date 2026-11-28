@@ -3,7 +3,14 @@ import json
 import os
 import time
 
-PUSH_FILES = ["model.safetensors", "config.json", "tokenizer.json", "losses.json", "sample.txt"]
+PUSH_FILES = [
+    "model.safetensors",
+    "training.pt",
+    "config.json",
+    "tokenizer.json",
+    "losses.json",
+    "sample.txt",
+]
 
 
 def current_step(out_dir):
