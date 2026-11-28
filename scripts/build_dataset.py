@@ -90,16 +90,35 @@ def collect(
 
 
 def merge(parts_dir: Path, out_path: str, seed: int):
-    lines = []
-    for part in sorted(parts_dir.glob("*.txt")):
-        with open(part, encoding="utf-8") as handle:
-            lines.extend(handle.read().splitlines())
-    rng = random.Random(seed)
-    rng.shuffle(lines)
+    import array
+
+    files = sorted(parts_dir.glob("*.txt"))
+    offsets = []
+    total = 0
+    for part in files:
+        starts = array.array("q", [0])
+        with open(part, "rb") as handle:
+            pos = 0
+            for line in handle:
+                pos += len(line)
+                starts.append(pos)
+        offsets.append(starts)
+        total += len(starts) - 1
+    order = random.Random(seed).sample(range(total), total)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
-    return len(lines)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as out:
+        for idx in order:
+            remaining = idx
+            for part, starts in zip(files, offsets):
+                count = len(starts) - 1
+                if remaining < count:
+                    with open(part, "rb") as handle:
+                        handle.seek(starts[remaining])
+                        line = handle.readline().decode("utf-8").rstrip("\n")
+                    out.write(line + "\n")
+                    break
+                remaining -= count
+    return total
 
 
 def main():
