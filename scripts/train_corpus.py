@@ -104,6 +104,8 @@ def main():
     parser.add_argument("--chunk-size", type=int, default=64)
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     parser.add_argument("--threads", type=int, default=0, help="0 = torch default")
+    parser.add_argument("--init-embedding", default="",
+                        help="path to .npz/.pt warm-start tensor for embed (and tied lm_head)")
     parser.add_argument("--tag", default="")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--out-dir", default=".checkpoints")
@@ -161,6 +163,19 @@ def main():
                     f"!= current {getattr(config, key)}"
                 )
     model = NoxlModel(config).to(device)
+    if args.init_embedding:
+        init_path = args.init_embedding
+        if init_path.endswith(".npz"):
+            import numpy as np
+
+            bundle = np.load(init_path)
+            embed = torch.from_numpy(bundle["embed"].astype("float32"))
+        else:
+            bundle = torch.load(init_path, map_location="cpu", weights_only=True)
+            embed = bundle["embed"] if isinstance(bundle, dict) else bundle
+        with torch.no_grad():
+            model.embed.weight.copy_(embed.to(model.embed.weight.dtype))
+        print(f"warm-started embeddings from {init_path}")
     n_params = sum(p.numel() for p in model.parameters())
     print(
         f"vocab {tokenizer.get_vocab_size()} | tokens {ids.numel()} | params {n_params / 1e6:.2f}M"

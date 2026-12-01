@@ -37,6 +37,11 @@ if [ -n "${HF_TOKEN:-}" ]; then
 fi
 trap '[ -n "$PUSH_PID" ] && kill "$PUSH_PID" 2>/dev/null || true' EXIT
 
+INIT_ARGS=""
+if [ -s assets/emb_init.npz ]; then
+  INIT_ARGS="--init-embedding assets/emb_init.npz"
+fi
+
 python scripts/train_corpus.py \
   --data "$DATA" \
   --tokenizer "$TOKENIZER" \
@@ -59,7 +64,7 @@ python scripts/train_corpus.py \
   --warmup "${NOXL_WARMUP:-200}" \
   --precision "${NOXL_PRECISION:-auto}" \
   --chunk-size "${NOXL_CHUNK:-32}" \
-  --resume ${NOXL_TRAIN_ARGS:-}
+  --resume $INIT_ARGS ${NOXL_TRAIN_ARGS:-}
 
 if [ -n "${HF_TOKEN:-}" ]; then
   python scripts/push_hf.py --dir "$OUT_DIR" --repo "$CKPT_REPO" || true
