@@ -24,9 +24,16 @@ if [ ! -s "$DATA" ]; then
   python scripts/fetch_dataset.py --out "$DATA" --repo "$DATA_REPO" --target-mb "$DATA_MB"
 fi
 
-TOKENIZER="${NOXL_TOKENIZER:-$OUT_DIR/tokenizer.json}"
-if [ ! -s "$TOKENIZER" ]; then
-  python scripts/prepare_tokenizer.py --data "$DATA" --vocab-size "$VOCAB" --out "$TOKENIZER"
+# committed 16k tokenizer keeps vocab ids aligned with assets/emb_init.npz;
+# rebuilding from raw corpus would produce a different vocab and break warm-start
+TOKENIZER="${NOXL_TOKENIZER:-}"
+if [ -z "$TOKENIZER" ]; then
+  if [ -s assets/tokenizer_ru_en_16k.json ]; then
+    TOKENIZER="assets/tokenizer_ru_en_16k.json"
+  else
+    TOKENIZER="$OUT_DIR/tokenizer.json"
+    python scripts/prepare_tokenizer.py --data "$DATA" --vocab-size "$VOCAB" --out "$TOKENIZER"
+  fi
 fi
 
 PUSH_PID=""
